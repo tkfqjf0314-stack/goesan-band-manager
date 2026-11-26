@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KT 텔나라네트웍 괴산점 · 가망고객 밴드</title>
 <meta name="theme-color" content="#FFFFFF">
-<meta name="app-version" content="v8.30">
-<meta name="description" content="KT 텔나라네트웍 괴산점 가망고객 밴드 — 공지·상담놓침·730/550/3년 명단·사전예약을 직원끼리 공유하는 웹앱">
+<meta name="app-version" content="v8.31">
+<meta name="description" content="KT 텔나라네트웍 괴산점 가망고객 밴드 — 공지·상담놓침·730/550/3년 명단·놓친상담·혜택대기·사전예약을 직원끼리 공유하는 웹앱">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.png" sizes="64x64">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -717,6 +717,9 @@
   .b730{--bk-bg:#DBEAFE;--bk-ink:#1D4ED8;--bk-line:#BFDBFE}
   .b550{--bk-bg:#D1FAE5;--bk-ink:#047857;--bk-line:#A7F3D0}
   .b3y {--bk-bg:#EDE9FE;--bk-ink:#6D28D9;--bk-line:#DDD6FE}
+  /* v8.31: 놓친상담 = 앰버 / 혜택대기 = 로즈 — 730(파랑)·550(초록)·3년(보라)·예약(하늘)과 겹치지 않게 */
+  .bmiss{--bk-bg:#FEF3C7;--bk-ink:#B45309;--bk-line:#FDE68A}
+  .bperk{--bk-bg:#FCE7F3;--bk-ink:#BE185D;--bk-line:#FBCFE8}
 
   .cust .bk,.cd-name .bk,.krow .bk,.c-name .bk{
     background:var(--bk-bg,#F2F4F6);color:var(--bk-ink,#6B7684);
@@ -724,9 +727,9 @@
   .cust .bk,.c-name .bk{font-size:11px;padding:1px 6px;border-radius:6px;letter-spacing:-.01em}
 
   /* 상단 필터 칩 */
-  .fchip.b730,.fchip.b550,.fchip.b3y{background:var(--bk-bg);color:var(--bk-ink);border-color:var(--bk-line);font-weight:800}
-  .fchip.b730:hover,.fchip.b550:hover,.fchip.b3y:hover{border-color:var(--bk-ink)}
-  .fchip.b730.on,.fchip.b550.on,.fchip.b3y.on{
+  .fchip.b730,.fchip.b550,.fchip.b3y,.fchip.bmiss,.fchip.bperk{background:var(--bk-bg);color:var(--bk-ink);border-color:var(--bk-line);font-weight:800}
+  .fchip.b730:hover,.fchip.b550:hover,.fchip.b3y:hover,.fchip.bmiss:hover,.fchip.bperk:hover{border-color:var(--bk-ink)}
+  .fchip.b730.on,.fchip.b550.on,.fchip.b3y.on,.fchip.bmiss.on,.fchip.bperk.on{
     background:var(--bk-bg);color:var(--bk-ink);border-color:var(--bk-ink);
     box-shadow:inset 0 0 0 1px var(--bk-ink)}
 
@@ -1229,7 +1232,8 @@
 
   /* ================= v8.4(#17870): 명단 상단 필터 정리 ================= */
   .cf-row{display:flex;align-items:center;gap:6px;min-width:0;margin:0 0 8px}
-  .cf-buckets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  /* v8.31: 구분이 5종(730·550·3년·놓친상담·혜택대기) + 전체 = 6칸 — 3칸 두 줄로 고르게 */
+  .cf-buckets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .cf-status{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
   .cf-row .fchip{width:100%;display:inline-flex;align-items:center;justify-content:center;
     padding:0 4px;height:36px;font-size:13px;font-weight:700}
@@ -1605,7 +1609,7 @@
     </div>
     <nav class="tabs" id="tabbar">
       <button class="tab" data-act="tab" data-tab="notice"><span>홈 피드</span> <span class="n" id="t1n"></span></button>
-      <button class="tab" data-act="tab" data-tab="band"><span>730 · 550 · 3년</span> <span class="n" id="t2n"></span></button>
+      <button class="tab" data-act="tab" data-tab="band"><span>고객 명단</span> <span class="n" id="t2n"></span></button>
       <span class="livechip" id="liveChip" data-act="sync-now" role="button" tabindex="0" aria-label="지금 전 직원 변경 반영" hidden></span>
     </nav>
     <div class="aban" id="adminBadge" hidden>🔓 관리자 모드 · 화면 캡처 허용 중 <span>10분 뒤 자동 잠금</span></div>
@@ -1656,7 +1660,11 @@ var SC = {'방지유':'#0B57D0','우광걸':'#0F766E'};
    버튼은 4칸(부재·예약·완료·개통완료)만 둔다. '완료'는 통화 완료, '개통완료'는 실제 개통까지 끝난 건. */
 var STATUSES = ['미통화','부재','예약','완료','개통완료'];
 var ST_BTNS = ['부재','예약','완료','개통완료'];
-var BUCKETS = ['730','550','3년'];
+var BUCKETS = ['730','550','3년','놓친상담','혜택대기'];
+/* v8.31: 「놓친상담」= 상담을 놓친 건(다시 연락할 사람), 「혜택대기」= 나중에 좋은 혜택이 생기면 연락드릴 고객.
+   730·550·3년은 매일 장부 표가 채우는 '약정 만기' 명단이라 손대는 사람을 관리자로 두고,
+   이 둘은 현장에서 바로 적어 두는 메모성 목록이라 직원도 ＋ 로 넣을 수 있게 한다. */
+var STAFF_BUCKETS = ['놓친상담','혜택대기'];
 var STATUS_CLS = {'미통화':'s-mic','부재':'s-busy','예약':'s-res','완료':'s-done','개통완료':'s-open'};
 var STATUS_BAR = {'미통화':'#64748B','부재':'#B45309','예약':'#5B3FC4','완료':'#0E7C5A','개통완료':'#04724D'};
 var KIND_LABEL = {consult:'상담', store:'매장 공지', notice:'매장 공지', memo:'메모', reserve:'사전예약'};   /* v8.4: 상담놓침 → 상담 */
@@ -1784,6 +1792,9 @@ var FILTERS = [
   {k:'b:730', t:'730'},
   {k:'b:550', t:'550'},
   {k:'b:3년', t:'3년'},
+  /* v8.31: 놓친상담 · 혜택대기 */
+  {k:'b:놓친상담', t:'놓친상담'},
+  {k:'b:혜택대기', t:'혜택대기'},
   {k:'s:미통화', t:'미통화'},
   {k:'s:부재', t:'부재'},
   {k:'s:예약', t:'예약'},
@@ -1843,7 +1854,8 @@ function maskPhone(p){
   if(!m) return s;
   return m[1]+'-'+(ui.mask?'****':m[2])+'-'+m[3];
 }
-function bucketCls(b){ return b==='3년'?'bk-3y':(b==='550'?'bk-550':'bk-730'); }
+/* v8.31: 구분 → 배지 색 클래스 (BUCKET_CLS 와 같은 이름) */
+function bucketCls(b){ return b==='3년'?'b3y':(b==='550'?'b550':(b==='놓친상담'?'bmiss':(b==='혜택대기'?'bperk':'b730'))); }
 function initial(n){ return String(n||'').slice(0,1); }
 function colorOf(n){ return SC[n]||'#64748B'; }
 function pct(n,total){ return total? Math.round(n/total*100) : 0; }
@@ -3006,6 +3018,11 @@ function ledgerIndex(){
 }
 /* ---- v8.5: 원 개통일·기개통(재약정) 대조 ---- */
 var LEDGER_TERM = {'730':730, '550':550, '3년':1095};   /* 명단 날짜 = 원 개통일 + (기간-1)일 */
+/* v8.31: 약정 기간이 없는 구분 — 원 개통일 역산·기개통(재약정) 대조를 하지 않는다.
+   (예전에는 모르는 구분을 730일로 잡아, 놓친상담·혜택대기 고객을 2년 전 개통 건과 이어
+    '기개통 → 자동 개통완료'로 잘못 바꿔 버릴 수 있었다. 장부에 그 뒤 새 개통이 있으면
+    그 건은 그대로 '장부 개통'으로 잡힌다 — 오래된 옛 개통만 보지 않는다.) */
+var NO_TERM_BUCKETS = {'놓친상담':1, '혜택대기':1, '예약':1};
 var LEDGER_SELF = 15;                                   /* 원 개통 건 자기 자신을 피하는 여유(일) */
 function ledgerAddDays(day, n){
   var p = String(day || '').slice(0,10).split('-');
@@ -3015,9 +3032,9 @@ function ledgerAddDays(day, n){
   d.setDate(d.getDate() + n);
   return todayStr(d);
 }
-function ledgerTerm(c){ return LEDGER_TERM[String((c && c.bucket) || '')] || 730; }
-function ledgerOrigDay(c){ return ledgerAddDays(c && c.day, -(ledgerTerm(c) - 1)); }   /* 원 개통일(역산) */
-function ledgerSince(c){ return ledgerAddDays(c && c.day, -(ledgerTerm(c) - LEDGER_SELF)); }   /* 기개통 대조 시작일 */
+function ledgerTerm(c){ var b = String((c && c.bucket) || ''); return NO_TERM_BUCKETS[b] ? 0 : (LEDGER_TERM[b] || 730); }
+function ledgerOrigDay(c){ var t = ledgerTerm(c); if(!t) return ''; return ledgerAddDays(c && c.day, -(t - 1)); }   /* 원 개통일(역산) */
+function ledgerSince(c){ var t = ledgerTerm(c); if(!t) return ''; return ledgerAddDays(c && c.day, -(t - LEDGER_SELF)); }   /* 기개통 대조 시작일 */
 /* 전화번호 뒤 8자리 + fromDay <= 개통일 < beforeDay 중 가장 최근 건 */
 function ledgerFindBack(phone, fromDay, beforeDay){
   var d = digits(phone);
@@ -4013,7 +4030,7 @@ function isTablePost(p){
 }
 
 /* ---------- v4: 구분(730/550/3년) 고유 색상 ---------- */
-var BUCKET_CLS = {'730':'b730','550':'b550','3년':'b3y','예약':'bresv'};   /* v8.17: 직접 추가한 예약은 '예약' 구분 */
+var BUCKET_CLS = {'730':'b730','550':'b550','3년':'b3y','예약':'bresv','놓친상담':'bmiss','혜택대기':'bperk'};   /* v8.17: 직접 추가한 예약은 '예약' 구분 · v8.31: 놓친상담·혜택대기 */
 function bkCls(b){ return BUCKET_CLS[b] || ''; }
 function bkBadge(b){ return '<span class="bk '+bkCls(b)+'">'+esc(b)+'</span>'; }
 
@@ -4302,14 +4319,17 @@ function resvAddForm(){
     +   '<button class="btn ghost" type="button" data-act="close">취소</button>'
     + '</div></form>';
 }
-/* v8.17: 관리자 모드의 + — 위 탭에서 ⏰ 예약 추가 / 📋 명단 추가(730·550·3년)를 골라 입력 */
+/* v8.31: ＋(전 직원) — 위 탭에서 ⏰ 예약 추가 / 📋 명단 추가를 골라 입력
+   · 직원: 명단 추가는 놓친상담 · 혜택대기
+   · 관리자: 명단 추가에서 730 · 550 · 3년까지 */
 function addPickHTML(){
   var mode = ui.addPick==='cust' ? 'cust' : 'resv';
+  var adm = isAdmin();
   var h = '<div class="addtabs" role="tablist">'
         + '<button type="button" role="tab" aria-selected="'+(mode==='resv'?'true':'false')+'" class="addtab'+(mode==='resv'?' on':'')+'" data-act="add-pick" data-k="resv">'
         +   '<i>⏰</i>예약 추가<small>예약 킵 · 알람</small></button>'
         + '<button type="button" role="tab" aria-selected="'+(mode==='cust'?'true':'false')+'" class="addtab'+(mode==='cust'?' on':'')+'" data-act="add-pick" data-k="cust">'
-        +   '<i>📋</i>명단 추가<small>730 · 550 · 3년</small></button>'
+        +   '<i>📋</i>명단 추가<small>'+(adm? '730 · 550 · 3년 +' : '놓친상담 · 혜택대기')+'</small></button>'
         + '</div>';
   h += mode==='cust' ? custAddForm(todayStr()) : resvAddForm();
   return h;
@@ -4981,7 +5001,7 @@ function periodHTML(){
   return h+'</div>';
 }
 var SORT_RANK = {'미통화':0,'부재':1,'예약':2,'완료':3,'개통완료':4};
-var BUCKET_RANK = {'예약':0,'730':1,'550':2,'3년':3};   /* v8.17: 그 날 예약 고객이 맨 위 */
+var BUCKET_RANK = {'예약':0,'730':1,'550':2,'3년':3,'놓친상담':4,'혜택대기':5};   /* v8.17: 그 날 예약 고객이 맨 위 · v8.31: 놓친상담·혜택대기는 명단 뒤쪽 */
 function sortCust(a,b){
   var ba = BUCKET_RANK[a.bucket], bb = BUCKET_RANK[b.bucket];
   var br = (ba==null?9:ba)-(bb==null?9:bb);
@@ -5223,6 +5243,15 @@ function composerHTML(){
 }
 
 /* ---------- customer detail sheet ---------- */
+/* v8.31: 구분 바꾸기 목록 — 직원은 자기가 고를 수 있는 구분(놓친상담·혜택대기)만,
+   관리자는 730·550·3년까지. 지금 구분이 목록에 없으면(예약·과거 명단) 맨 앞에 그대로 둔다. */
+function canEditBucket(c){ return isAdmin() || (c && STAFF_BUCKETS.indexOf(String(c.bucket||'')) >= 0); }
+function bucketOptions(cur){
+  cur = String(cur||'');
+  var opts = addableBuckets();
+  if(cur && opts.indexOf(cur) < 0) opts = [cur].concat(opts);
+  return opts.map(function(b){ return '<option'+(b===cur?' selected':'')+'>'+esc(b)+'</option>'; }).join('');
+}
 function custSheetHTML(c){
   var h = '<div class="cd-head">'
         + '<div class="cd-name">'+esc(c.name)+bkBadge(c.bucket)+'</div>'
@@ -5238,6 +5267,11 @@ function custSheetHTML(c){
     h += '<div class="cd-row"><span>예약</span><div class="cd-birth" style="color:var(--kt-blue)">⏰ '+esc(resvText(c))
        + ' <button class="linkbtn" data-act="resv-open" data-id="'+c.id+'" style="margin-left:8px">날짜 바꾸기</button></div></div>';
   }
+  h += '<div class="cd-row"><span>구분</span><div class="cd-owner">'
+     + (canEditBucket(c)
+          ? '<select data-act="bucket" data-id="'+c.id+'" aria-label="구분">'+bucketOptions(c.bucket)+'</select>'
+          : '<span style="font-size:14.5px;font-weight:600;color:var(--ink-2)">'+esc(c.bucket||'-')+'</span>')
+     + '</div></div>';
   h += '<div class="cd-row"><span>상태</span><div class="cd-status">'+segHTML(c)+'</div></div>';
   h += '<div class="cd-row"><span>담당</span><div class="cd-owner"><span class="ownerdot" style="--c:'+colorOf(c.owner)+'"></span>'
      + '<select data-act="owner" data-id="'+c.id+'" aria-label="담당자">'
@@ -5394,12 +5428,26 @@ function adminFormHTML(){
 }
 
 /* ================= forms ================= */
-function custAddForm(day){
+/* v8.31: ＋ → 📋 명단 추가 — 고른 구분이 그대로 담긴다.
+   · 관리자: 730 · 550 · 3년 · 놓친상담 · 혜택대기 모두
+   · 직원  : 놓친상담 · 혜택대기 (상담을 놓쳤거나, 좋은 혜택이 생기면 연락드릴 고객) */
+function addableBuckets(){ return isAdmin()? BUCKETS.slice() : STAFF_BUCKETS.slice(); }
+function bucketAllowed(b){ b = String(b||''); return addableBuckets().indexOf(b) >= 0; }
+/* 지금 보고 있는 구분 필터(놓친상담·혜택대기)를 기본값으로 */
+function filterBucket(){ return ui.filter.indexOf('b:')===0 ? ui.filter.slice(2) : ''; }
+function custAddForm(day, preset){
   var d = day || todayStr();
+  var opts = addableBuckets();
+  var want = preset || filterBucket();
+  var sel = opts.indexOf(want) >= 0 ? want : opts[0];
+  var tip = isAdmin()
+    ? '730 · 550 · 3년은 <b>약정 만기 명단</b>, <b>놓친상담</b>은 상담을 놓친 건, <b>혜택대기</b>는 좋은 혜택이 생기면 연락드릴 고객이에요.'
+    : '상담을 놓쳤거나 좋은 혜택이 생기면 연락드릴 고객을 적어 두는 곳이에요. 저장하면 전 직원 폰에도 바로 보여요.';
   return '<form class="form" data-form="custadd">'
+    + '<p class="hint" style="margin:0 0 10px">'+tip+'</p>'
     + '<div class="fgrid">'
     + '<label>일자<input type="date" name="day" value="'+esc(d)+'" required></label>'
-    + '<label>구분<select name="bucket">'+BUCKETS.map(function(b){return '<option>'+b+'</option>';}).join('')+'</select></label>'
+    + '<label>구분<select name="bucket">'+opts.map(function(b){return '<option'+(b===sel?' selected':'')+'>'+esc(b)+'</option>';}).join('')+'</select></label>'
     + '</div>'
     + '<label>고객명<input name="name" required placeholder="예) 홍길동" autocomplete="off"></label>'
     + '<label>연락처<input name="phone" inputmode="tel" placeholder="010-1234-5678" autocomplete="off"></label>'
@@ -5455,13 +5503,14 @@ function render(opts){
 
   var fab = $('fab');
   if(fab){
-    /* v8.17: 730·550·3년 탭의 + 는 전 직원에게 보인다.
-       · 일반 직원 → ⏰ 예약 추가  · 관리자 → ⏰ 예약 추가 / 📋 명단 추가 중 골라 입력
-       (명단 추가·삭제 자체는 계속 관리자 전용) · 홈 피드는 그대로 새 글 쓰기 */
+    /* v8.31: 고객 명단 탭의 + 는 전 직원에게 보인다.
+       · 직원 → ⏰ 예약 추가 / 📋 명단 추가(놓친상담·혜택대기)
+       · 관리자 → 같은 창에서 730·550·3년까지  (730·550·3년 명단 추가·삭제 자체는 계속 관리자 전용)
+       · 홈 피드는 그대로 새 글 쓰기 */
     var onBand = ui.tab==='band';
     fab.hidden = (ui.tab==='alarm');   /* v8.25: 알람 탭에는 + 를 두지 않는다 */
     fab.setAttribute('data-act', onBand? 'staff-add' : 'compose');
-    fab.setAttribute('aria-label', onBand? (isAdmin()? '추가 — 예약 또는 730·550·3년 명단' : '예약 추가') : '새 글 쓰기');
+    fab.setAttribute('aria-label', onBand? (isAdmin()? '추가 — 예약 또는 고객 명단' : '추가 — 예약 또는 놓친상담·혜택대기') : '새 글 쓰기');
     fab.classList.toggle('fab-resv', onBand);
   }
 
@@ -6492,10 +6541,11 @@ document.addEventListener('click', function(e){
       /* v8.12: 명단 추가는 관리자 모드(PIN 201402)에서만 */
       if(!isAdmin()){ toast('고객 추가는 관리자 모드에서만 할 수 있어요', true); break; }
       openSheet({type:'custadd', day: el.getAttribute('data-day') || todayStr()}); break;
-    /* v8.17: 오른쪽 아래 + — 직원은 ⏰ 예약 추가, 관리자는 예약/명단 선택 창 */
+    /* v8.31: 오른쪽 아래 + — 전 직원이 ⏰ 예약 추가 / 📋 명단 추가 중 골라 입력
+       (놓친상담·혜택대기는 직원도, 730·550·3년은 관리자만) */
     case 'staff-add':
-      if(isAdmin()){ ui.addPick = 'resv'; openSheet({type:'addpick'}); }
-      else openSheet({type:'resvnew'});
+      ui.addPick = (ui.filter==='b:놓친상담' || ui.filter==='b:혜택대기') ? 'cust' : 'resv';
+      openSheet({type:'addpick'});
       break;
     case 'add-pick':
       ui.addPick = el.getAttribute('data-k')==='cust' ? 'cust' : 'resv';
@@ -6633,6 +6683,22 @@ document.addEventListener('change', function(e){
     toast(ui.month==='all'? '전체 월로 봅니다' : (+ui.month)+'월만 봅니다');
     return;
   }
+  if(t.getAttribute && t.getAttribute('data-act')==='bucket'){
+    /* v8.31: 구분 바꾸기 — 놓친상담 ↔ 혜택대기처럼 상황이 바뀌면 상세 시트에서 바로 옮긴다 */
+    var bc = ensureCust(t.getAttribute('data-id'));
+    var nb = String(t.value||'');
+    if(bc && bc.bucket!==nb){
+      if(!bucketAllowed(nb)){
+        toast('그 구분으로는 바꿀 수 없어요', true); render(); return;
+      }
+      var pb = String(bc.bucket||'');
+      bc.comments = bc.comments||[];
+      bc.comments.push(sysCmt('구분 '+(pb||'-')+' → '+nb));
+      bc.bucket = nb;
+      save(); render(); toast('구분을 '+nb+'(으)로 바꿨어요');
+    }
+    return;
+  }
   if(t.getAttribute && t.getAttribute('data-act')==='owner'){
     var c = ensureCust(t.getAttribute('data-id'));
     if(c && c.owner!==t.value){
@@ -6741,9 +6807,12 @@ document.addEventListener('submit', function(e){
     var phone = String(d.get('phone')||'').trim();
     var day = String(d.get('day')||todayStr());
     if(!name){ toast('고객명을 입력해 주세요.', true); return; }
+    /* v8.31: 직원은 놓친상담·혜택대기만, 관리자는 730·550·3년까지 */
+    var bkt = String(d.get('bucket')||'');
+    if(!bucketAllowed(bkt)) bkt = addableBuckets()[0];
     var c = {
       id: uid('c'), day: day, name: name, phone: phone,
-      bucket: String(d.get('bucket')||'730'),
+      bucket: bkt,
       owner: String(d.get('owner')||session.staff),
       status: '미통화',
       memo: String(d.get('memo')||'').trim(),
@@ -6752,6 +6821,8 @@ document.addEventListener('submit', function(e){
     state.customers.push(c);
     custIdxDirty();
     var autoDone = ledgerApply();
+    /* v8.31: 놓친상담·혜택대기를 넣었으면 그 구분 필터로 바로 보여 준다 */
+    if(c.bucket==='놓친상담' || c.bucket==='혜택대기') ui.filter = 'b:'+c.bucket;
     save(); closeSheet(); render();
     toast(autoDone? name+'님 — 장부에서 개통 확인, 개통완료로 표시했어요' : name+'님을 명단에 추가했어요');
     notifyBridge('명단 추가', name+' · '+day+' · '+c.bucket);
