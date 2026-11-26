@@ -5284,7 +5284,7 @@ function custSheetHTML(c){
   /* v8.12: 고객 삭제는 관리자 모드에서만 — 삭제하면 전 직원 폰에서도 함께 사라진다 */
   if(isAdmin()){
     h += '<div class="cd-del"><button class="btn ghost del" data-act="cust-del" data-id="'+c.id+'" type="button">이 고객 삭제</button>'
-       + '<p class="hint">삭제하면 전 직원 폰의 730·550·3년 명단에서도 함께 사라집니다.</p></div>';
+       + '<p class="hint">삭제하면 전 직원 폰의 고객 명단에서도 함께 사라집니다.</p></div>';
   }
   return h;
 }
@@ -5402,7 +5402,7 @@ function menuHTML(){
      + '</button>';
   h += '<button class="menu-item" data-act="logout"><span>로그아웃</span><span class="arw">⎋</span></button>';
   h += '</div>';
-  h += '<p class="hint" style="margin-top:16px">KT 텔나라네트웍 괴산점 · 가망고객 밴드 <b>v8.30</b><br>'
+  h += '<p class="hint" style="margin-top:16px">KT 텔나라네트웍 괴산점 · 가망고객 밴드 <b>v8.31</b><br>'
      + '매장 043-834-2323 · 충북 괴산군 괴산읍 읍내로12길 22 (보성당 옆)</p>';
   return h;
 }
@@ -6564,7 +6564,7 @@ document.addEventListener('click', function(e){
       var delId = el.getAttribute('data-id'), delC = findCust(delId);
       if(!delC) break;
       openConfirm({title:'고객 삭제',
-        msg:(delC.name||'이 고객')+' 님을 명단에서 지울까요?\n전 직원 폰의 730·550·3년 명단에서도 함께 사라집니다.',
+        msg:(delC.name||'이 고객')+' 님을 명단에서 지울까요?\n전 직원 폰의 고객 명단에서도 함께 사라집니다.',
         ok:'삭제', cancel:'추소',
         onOk:function(){ deleteCust(delId); }});
       break;
@@ -6695,7 +6695,7 @@ document.addEventListener('change', function(e){
       bc.comments = bc.comments||[];
       bc.comments.push(sysCmt('구분 '+(pb||'-')+' → '+nb));
       bc.bucket = nb;
-      save(); render(); toast('구분을 '+nb+'(으)로 바꿨어요');
+      save(); render(); toast('구분을 바꿨어요 · '+nb);
     }
     return;
   }
