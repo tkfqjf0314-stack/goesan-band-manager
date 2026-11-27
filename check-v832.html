@@ -3397,6 +3397,7 @@ function syncPhotoJobs(){
   function want(ph, budget){
     if(!syncIsDataPhoto(ph)) return;
     if(ph.fz && ph.fzb === budget) return;
+    if(String(ph.src || '').length <= budget) return;   /* 이미 예산 안(다른 폰에서 받은 사진) — 그대로 쓴다 */
     jobs.push({ph: ph, budget: budget});
   }
   function cmts(list){
@@ -3458,7 +3459,7 @@ function syncPhotos(list, budget){
     ph = list[i] || {};
     if(syncIsHttpPhoto(ph)){ out.push({src: String(ph.src), name: String(ph.name || '').slice(0, 40)}); continue; }
     if(!syncIsDataPhoto(ph)) continue;
-    src = String(ph.fz || '');
+    src = ph.fz ? String(ph.fz) : (String(ph.src || '').length <= cap ? String(ph.src) : '');
     if(!src) continue;                     /* 아직 줄이지 못한 사진 — 이 폰에만 둔다 */
     if(used + src.length + 40 > cap) continue;
     used += src.length + 40;
@@ -7265,8 +7266,7 @@ try{
     fields: syncPostFields, apply: syncApplyPost, scan: syncScan, prep: syncPhotoPrepare,
     jobs: syncPhotoJobs, cmt: syncCmtPayload, find: findPost, render: render, sync: sync,
     shrink: syncShrinkPhoto, per: syncPhotoPer, photos: syncPhotos, save: save,
-    syncApplyCust: syncApplyCust, cmtFp: syncCmtFp, getAdmin: function(){ return adminOn; },
-    adminHash: ADMIN_HASH, hash: hash
+    getAdmin: function(){ return adminOn; }, adminHash: ADMIN_HASH, hash: hash
   };
 }catch(e){}
 
