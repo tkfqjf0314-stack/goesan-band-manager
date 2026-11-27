@@ -7258,6 +7258,17 @@ function init(){
 }
 init();
 
+/* v8.32 점검용 노출 — 확인 뒤 지움 */
+try{
+  window.__T = {
+    getState: function(){ return state; }, getSession: function(){ return session; },
+    fields: syncPostFields, apply: syncApplyPost, scan: syncScan, prep: syncPhotoPrepare,
+    jobs: syncPhotoJobs, cmt: syncCmtPayload, find: findPost, render: render, sync: sync,
+    shrink: syncShrinkPhoto, per: syncPhotoPer, photos: syncPhotos, save: save,
+    syncApplyCust: syncApplyCust, cmtFp: syncCmtFp
+  };
+}catch(e){}
+
 })();
 </script>
 </body>
