@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KT 텔나라네트웍 괴산점 · 가망고객 밴드</title>
 <meta name="theme-color" content="#FFFFFF">
-<meta name="app-version" content="v8.31">
+<meta name="app-version" content="v8.32">
 <meta name="description" content="KT 텔나라네트웍 괴산점 가망고객 밴드 — 공지·상담놓침·730/550/3년 명단·놓친상담·혜택대기·사전예약을 직원끼리 공유하는 웹앱">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.png" sizes="64x64">
@@ -1652,7 +1652,7 @@
 var KEY = 'kt_band_v1';
 var SKEY = 'kt_band_session_v1';
 var PIN_HASH = '9b86f15c';           /* 매장 공통 비밀번호 (평문 미기재) — v8.2 부터 쓰지 않는 값 */
-var ADMIN_HASH = 'aaff20f2';         /* v8.2: 관리자 PIN 201402 (평문 미기재) — 전용 앱 화면 캡처 허용용 */
+var ADMIN_HASH = 'ab470be1';         /* v8.2: 관리자 PIN 해시 (평문 미기재) — 전용 앱 화면 캡처 허용용 · v8.32: PIN 240909 로 변경 */
 var ADMIN_TTL = 10 * 60 * 1000;      /* 관리자 모드 자동 잠금 (10분) */
 var STAFF = ['방지유','우광걸'];
 var SC = {'방지유':'#0B57D0','우광걸':'#0F766E'};
@@ -3276,6 +3276,18 @@ var SYNC_CHUNK = 20;            /* 한 번에 올리는 항목 수 */
 var SYNC_CHUNK_BYTES = 24000;   /* 한 번에 올리는 크기(구글 셀 한 칸 50,000자 보호) */
 var SYNC_SINCE_KEY = 'kt_band_sync_since_v2';
 var SYNC_BASE_KEY = 'kt_band_sync_base_v2';
+/* v8.32: 글·댓글 사진도 전 직원 폰에 — 사진은 data URL 이라 글자 수가 곧 용량입니다.
+   서버는 항목 하나를 구글 시트 한 칸(50,000자)에 넣으므로(BAND_MAX 38,000),
+   올리기 직전에 사진을 720px·화질 0.55 에서 시작해 예산 글자 수 안에 들어가게 줄여 싣습니다.
+   · 한 글의 사진 합계 SYNC_PHOTO_TOTAL(24,000자) — 1장이면 크게, 여러 장이면 나눠서
+   · 한 장에 최소 SYNC_PHOTO_MIN(2,500자) 은 주고, 6장까지(넘는 장수는 이 폰에만 남김)
+   · 댓글·답글 사진은 한 건에 SYNC_CMT_PHOTO(6,000자)까지
+   · 본문까지 합친 f 가 SYNC_F_MAX(37,000자)를 넘으면 뒤 사진부터 덜어 낸다(서버가 글 전체를 버리지 않게) */
+var SYNC_PHOTO_TOTAL = 24000;
+var SYNC_PHOTO_MIN = 2500;      /* 한 장에 주는 최소 글자 수(장수가 아주 많을 때) */
+var SYNC_PHOTO_MAXN = 6;
+var SYNC_CMT_PHOTO = 6000;
+var SYNC_F_MAX = 37000;
 
 var sync = {
   mode: 'off',        /* off(로그인 전) | wait(서버 준비 대기) | live(실시간) */
@@ -3308,6 +3320,15 @@ function syncRec(key){
 function syncBase(){
   return LEDGER_URL + (LEDGER_URL.indexOf('?') < 0 ? '?' : '&') + 'pin=' + LEDGER_PIN;
 }
+/* v8.32: 배열(사진) 칸은 매번 새 객체라 참조로는 늘 '달라짐'으로 잡힙니다.
+   값(JSON)으로 견주어, 사진 글이 30초마다 다시 올라가는 일이 없게 합니다. */
+function syncSame(a, b){
+  if(a === b) return true;
+  if(a && b && typeof a === 'object' && typeof b === 'object'){
+    try{ return JSON.stringify(a) === JSON.stringify(b); }catch(e){ return false; }
+  }
+  return false;
+}
 
 /* ---------- 바뀐 칸만 골라내는 투영(projection) ---------- */
 /* 링크(장부 연동 표시)는 기기마다 장부를 직접 대조해 스스로 채우므로 주고받지 않습니다. */
@@ -3318,21 +3339,151 @@ function syncCustFields(c){
     memo: c.memo || '', keep: !!c.keep, tries: +c.tries || 0, owner: c.owner || ''
   };
 }
+/* ---------- v8.32: 사진도 전 직원 폰에 ---------- */
+/* 사진은 data URL 이라 글자 수가 곧 용량입니다. 서버는 항목 하나를 시트 한 칸(50,000자)에 넣으므로,
+   올리기 직전에 720px·화질 0.55 에서 시작해 예산 글자 수 안에 들어가게 줄인 사본(fz)을 만들어 싣습니다.
+   · 밴드에서 받아온 http 사진은 주소만 실어 보냅니다(용량 거의 없음)
+   · 예산에 못 들어간 사진은 이 폰에만 남고, 글은 그대로 올라갑니다(업로드 실패 없음) */
+function syncIsDataPhoto(ph){ return !!(ph && /^data:image\//.test(String(ph.src || ''))); }
+function syncIsHttpPhoto(ph){
+  var src = String((ph && ph.src) || '');
+  return /^https?:\/\//.test(src) && src.length < 600;
+}
+/* 사진 한 장을 maxChars 글자 안에 들어가게 줄인다 — 화질을 먼저 낮추고, 그래도 크면 크기를 줄인다 */
+function syncShrinkPhoto(src, maxChars, maxSide, quality){
+  return new Promise(function(resolve){
+    src = String(src || '');
+    if(!src){ resolve(''); return; }
+    if(src.length <= maxChars){ resolve(src); return; }   /* 이미 예산 안 — 그대로 쓴다 */
+    var img = new Image();
+    img.onload = function(){
+      try{
+        var w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+        if(!w0 || !h0){ resolve(''); return; }
+        var side = maxSide || 720, q = quality || 0.55, data = '', guard = 0;
+        while(guard++ < 16){
+          var sc = Math.min(1, side / Math.max(w0, h0));
+          var w = Math.max(1, Math.round(w0 * sc)), h = Math.max(1, Math.round(h0 * sc));
+          var cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          var ctx = cv.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          data = cv.toDataURL('image/jpeg', q);
+          if(data.length <= maxChars) break;
+          if(q > 0.32){ q = Math.max(0.32, q - 0.09); }
+          else { side = Math.max(200, Math.round(side * 0.8)); }
+        }
+        resolve(data);
+      }catch(e){ resolve(''); }
+    };
+    img.onerror = function(){ resolve(''); };
+    img.src = src;
+  });
+}
+/* 한 장에 쓸 수 있는 글자 수 — 그 묶음(글 하나·댓글 하나)의 예산을 장수로 나눈다 */
+function syncPhotoPer(n, total){
+  n = Math.max(1, +n || 1);
+  var per = Math.floor(((total || SYNC_PHOTO_TOTAL) - 400) / n);
+  if(per > SYNC_PHOTO_TOTAL) per = SYNC_PHOTO_TOTAL;
+  if(per < 2500) per = 2500;
+  return per;
+}
+/* 아직 줄인 사본(fz)이 없거나 예산이 바뀐 사진 목록 (글·댓글·답글 전부)
+   장수·예산은 그 묶음 안의 사진 수로 정해지므로, 같은 사진 묶음을 가진 두 폰은 같은 크기를 계산합니다
+   (서로 다른 크기로 줄여 다시 올리는 핑퐁 방지). */
+function syncPhotoJobs(){
+  var jobs = [];
+  function want(ph, budget){
+    if(!syncIsDataPhoto(ph)) return;
+    if(ph.fz && ph.fzb === budget) return;
+    jobs.push({ph: ph, budget: budget});
+  }
+  function cmts(list){
+    (list || []).forEach(function(c){
+      if(!c) return;
+      var all = (c.photos || []).filter(syncIsDataPhoto);
+      var b = syncPhotoPer(Math.min(all.length, SYNC_PHOTO_MAXN), SYNC_CMT_PHOTO);
+      all.forEach(function(ph){ want(ph, b); });
+      (c.replies || []).forEach(function(r){
+        var rl = ((r && r.photos) || []).filter(syncIsDataPhoto);
+        var rb = syncPhotoPer(Math.min(rl.length, SYNC_PHOTO_MAXN), SYNC_CMT_PHOTO);
+        rl.forEach(function(ph){ want(ph, rb); });
+      });
+    });
+  }
+  if(!state) return jobs;
+  (state.posts || []).forEach(function(p){
+    if(!p) return;
+    var list = (p.photos || []).filter(syncIsDataPhoto);
+    if(list.length){
+      var b = syncPhotoPer(Math.min(list.length, SYNC_PHOTO_MAXN), SYNC_PHOTO_TOTAL);
+      list.forEach(function(ph){ want(ph, b); });
+    }
+    cmts(p.comments);
+  });
+  (state.customers || []).forEach(function(c){ if(c) cmts(c.comments); });
+  return jobs;
+}
+var syncPhotoBusy = false;
+/* 사진을 하나씩 줄여 ph.fz 에 담는다 — 다 끝나면 done(made) 를 부른다 */
+function syncPhotoPrepare(done){
+  var jobs = syncPhotoJobs();
+  if(!jobs.length){ if(done) done(0); return; }
+  if(syncPhotoBusy) return;
+  syncPhotoBusy = true;
+  var i = 0, made = 0;
+  function step(){
+    if(i >= jobs.length){
+      syncPhotoBusy = false;
+      if(made){ try{ saveQuiet(); }catch(e){} try{ sync.dirty = true; }catch(e2){} }
+      if(done) done(made);
+      return;
+    }
+    var j = jobs[i++];
+    syncShrinkPhoto(String(j.ph.src || ''), j.budget, 720, 0.55).then(function(d){
+      j.ph.fzb = j.budget;          /* 실패해도 표시해 두어 같은 사진을 되풀이해 줄이지 않는다 */
+      if(d){ j.ph.fz = d; made++; }
+      step();
+    });
+  }
+  step();
+}
+/* 사진 목록 → 서버에 실을 수 있는 만큼만 [{src,name}] (앞에서부터, 예산 안에서) */
+function syncPhotos(list, budget){
+  var cap = budget == null ? SYNC_CMT_PHOTO : budget;
+  var out = [], used = 0, i, ph, src;
+  list = list || [];
+  for(i = 0; i < list.length && out.length < SYNC_PHOTO_MAXN; i++){
+    ph = list[i] || {};
+    if(syncIsHttpPhoto(ph)){ out.push({src: String(ph.src), name: String(ph.name || '').slice(0, 40)}); continue; }
+    if(!syncIsDataPhoto(ph)) continue;
+    src = String(ph.fz || '');
+    if(!src) continue;                     /* 아직 줄이지 못한 사진 — 이 폰에만 둔다 */
+    if(used + src.length + 40 > cap) continue;
+    used += src.length + 40;
+    out.push({src: src, name: String(ph.name || '').slice(0, 40)});
+  }
+  return out;
+}
 function syncPostFields(p){
-  return {
+  var f = {
     kind: p.kind || '', reserve: !!p.reserve, pinned: !!p.pinned, isNotice: !!p.isNotice,
     done: !!p.done, title: p.title || '', body: String(p.body || '').slice(0, 12000),
     author: p.author || '', at: p.at || '', bandPostId: +p.bandPostId || 0, bandUrl: p.bandUrl || ''
   };
-}
-/* 댓글·답글은 사진(data:)을 빼고 주소(http)만 — 큰 이미지는 폰에만 두고 글로만 공유합니다 */
-function syncPhotos(list){
-  var out = [];
-  (list || []).forEach(function(ph){
-    var src = String((ph && ph.src) || '');
-    if(/^https?:\/\//.test(src) && src.length < 600) out.push({src: src, name: String(ph.name || '').slice(0, 40)});
-  });
-  return out;
+  var ps = syncPhotos(p.photos, SYNC_PHOTO_TOTAL);
+  if(ps.length) f.photos = ps;
+  /* 본문까지 합친 f 가 너무 커지면 뒤 사진부터 덜어 낸다 — 서버가 이 항목을 통째로 건너뛰지 않게 */
+  var guard = 0;
+  while(ps.length && guard++ < SYNC_PHOTO_MAXN){
+    var len = 0;
+    try{ len = JSON.stringify(f).length; }catch(e){ len = 0; }
+    if(len <= SYNC_F_MAX) break;
+    ps = ps.slice(0, ps.length - 1);
+    if(ps.length) f.photos = ps; else delete f.photos;
+  }
+  return f;
 }
 function syncReplies(list){
   var out = [];
@@ -3463,7 +3614,7 @@ function syncScan(){
     for(k in f){
       if(!f.hasOwnProperty(k)) continue;
       var prev = rec.f[k];
-      if(prev && prev.v === f[k]) continue;
+      if(prev && syncSame(prev.v, f[k])) continue;
       ch = ch || {};
       ch[k] = f[k];
     }
@@ -3475,7 +3626,7 @@ function syncScan(){
     for(k in f){
       if(!f.hasOwnProperty(k)) continue;
       var prev = rec.f[k];
-      if(prev && prev.v === f[k]) continue;
+      if(prev && syncSame(prev.v, f[k])) continue;
       ch = ch || {};
       ch[k] = f[k];
     }
@@ -3613,6 +3764,12 @@ function syncPush(force){
   if(!session || !state || sync.mode !== 'live') return;
   if(sync.pushBusy){ sync.again = true; return; }   /* v8.25: 올리는 중에 또 바뀌면 끝난 직후 한 번 더 */
   if(!sync.dirty && !force) return;      /* 바뀐 게 없으면 전체 훑지 않는다 */
+  /* v8.32: 사진은 서버 칸 크기에 맞게 줄인 사본(fz)을 만들어 둔 뒤에 올린다 */
+  if(syncPhotoJobs().length){
+    if(syncPhotoBusy) return;            /* 이미 줄이는 중 — 다음 차례에 올라간다 */
+    syncPhotoPrepare(function(made){ if(made) syncPush(force); });
+    return;
+  }
   var items = syncScan();
   if(!items.length) return;
   var chunks = [], cur = [], size = 0;
@@ -3770,9 +3927,25 @@ function syncApplyPost(it){
   var n = created ? 1 : 0, u = +it.u || 0, f = it.f || {}, k;
   for(k in f){
     if(!f.hasOwnProperty(k)) continue;
+    /* v8.32: 사진 칸은 배열일 때만 받는다 — 예전 서버가 500자로 잘라 보낸 값(문자열)은 무시하고,
+       쓸모없는 값이 이 폰의 사진을 덮어쓰지 않게 한다. */
+    if(k === 'photos'){
+      if(!Array.isArray(f[k]) || !f[k].length) continue;
+      var pp = rec.f.photos;
+      if(pp && pp.u && u && u < pp.u) continue;      /* 내가 더 최근에 올린 사진이 있다 */
+      var pfs = [];
+      f[k].forEach(function(x){
+        var s = String((x && x.src) || '');
+        if(/^(data:image\/|https?:\/\/)/.test(s)) pfs.push({src: s, name: String((x && x.name) || '').slice(0, 40)});
+      });
+      if(!pfs.length) continue;
+      if(!syncSame(p.photos, pfs)){ p.photos = pfs; n++; }
+      rec.f.photos = {v: pfs, u: u};
+      continue;
+    }
     var prev = rec.f[k];
     if(prev && prev.u && u && u < prev.u) continue;
-    if(p[k] !== f[k]){ p[k] = f[k]; n++; }
+    if(!syncSame(p[k], f[k])){ p[k] = f[k]; n++; }
     rec.f[k] = {v: f[k], u: u};
   }
   p.comments = p.comments || [];
@@ -4456,11 +4629,12 @@ function refreshPostStat(pid){
 }
 
 function photoGrid(ps, size){
-  if(!ps || !ps.length) return '';
+  if(!Array.isArray(ps) || !ps.length) return '';   /* v8.32: 사진 칸은 배열만 — 잘못된 값은 그리지 않는다 */
   var cls = ps.length===1?'one':(ps.length===2?'two':'');
   var out = '<div class="pgrid '+(size||'')+' '+cls+'">';
   for(var i=0;i<ps.length;i++){
-    var src = ps[i].src || '';
+    var src = String((ps[i] && ps[i].src) || '');
+    if(!src) continue;
     var th = thumbURL(src);       /* v8.12: 목록은 축소본, 크게 보기는 원본 */
     out += '<button class="pcell" data-act="photo" aria-label="사진 크게 보기">'
          + '<img src="'+esc(th||src)+'" data-full="'+esc(src)+'"'+(th?' data-thumb="1"':'')
@@ -5402,7 +5576,7 @@ function menuHTML(){
      + '</button>';
   h += '<button class="menu-item" data-act="logout"><span>로그아웃</span><span class="arw">⎋</span></button>';
   h += '</div>';
-  h += '<p class="hint" style="margin-top:16px">KT 텔나라네트웍 괴산점 · 가망고객 밴드 <b>v8.31</b><br>'
+  h += '<p class="hint" style="margin-top:16px">KT 텔나라네트웍 괴산점 · 가망고객 밴드 <b>v8.32</b><br>'
      + '매장 043-834-2323 · 충북 괴산군 괴산읍 읍내로12길 22 (보성당 옆)</p>';
   return h;
 }
@@ -6538,7 +6712,7 @@ document.addEventListener('click', function(e){
     case 'memo-save': saveMemo(el.getAttribute('data-id')); break;
     case 'memo-cancel': ui.memoEdit = null; render(); break;
     case 'add-cust':
-      /* v8.12: 명단 추가는 관리자 모드(PIN 201402)에서만 */
+      /* v8.12: 명단 추가는 관리자 모드(관리자 PIN)에서만 */
       if(!isAdmin()){ toast('고객 추가는 관리자 모드에서만 할 수 있어요', true); break; }
       openSheet({type:'custadd', day: el.getAttribute('data-day') || todayStr()}); break;
     /* v8.31: 오른쪽 아래 + — 전 직원이 ⏰ 예약 추가 / 📋 명단 추가 중 골라 입력

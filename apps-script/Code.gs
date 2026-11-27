@@ -1,6 +1,8 @@
 /*************************************************************
  * KT 텔나라네트웍 괴산점 · 개통장부 공용 저장소
- * Google Apps Script 웹앱 (doGet / doPost)  — Code.gs v9.0
+ * Google Apps Script 웹앱 (doGet / doPost)  — Code.gs v9.1
+ *   v9.1(2026-11-27): 밴드앱 글·댓글 사진 공유 — 사진(data URL)을 500자로 자르지 않고
+ *   글 6장(한 장 26,000자)·댓글 3장(한 건 6,000자)까지 보관. 내용이 길면 뒤 사진부터 덜어 낸다.
  *
  *  · 메인 시트(SHEET_NAME = '전체_통합') 한 곳에 모든 직원 기록이 쌓입니다.
  *  · '담당자' 열로 직원을 구분하고, 직원별 보기 탭은 FILTER 로 자동 생성됩니다.
@@ -9,7 +11,7 @@
  *    차단된 기기/직원은 list·upsert 요청에 {ok:false, blocked:true} 만 받고 데이터는 받지 못합니다.
  *  · v32 부터 기기 승인제: '_접속기기' 의 상태 칸이 approved / pending / blocked 이고
  *    처음 보는 기기는 pending 으로 적혀 사장님이 [승인]하기 전에는 장부를 받지 못합니다
- *    ({ok:false, error:'device_pending'}). 사장님 PIN(201402)을 보낸 기기는 자동 승인 + owner 보호.
+ *    ({ok:false, error:'device_pending'}). 사장님 PIN(240909)을 보낸 기기는 자동 승인 + owner 보호.
  *    owner 기기(이름 방지유)는 block·kick 요청에도 {ok:false, error:'cannot_kick_owner'} 만 돌려줍니다.
  *
  *  설치 : 스프레드시트 → 확장 프로그램 → Apps Script 에 이 파일 전체를 붙여넣고
@@ -27,7 +29,7 @@ var SHEET_NAME   = '전체_통합';          // 메인(통합) 시트 이름 —
    밴드 앱의 LEDGER_PIN 에도 같은 값이 들어 있습니다.
    비운 채로 배포하면 앱에 "매장 PIN 이 아직 정해지지 않았습니다" 라고 안내가 뜹니다. */
 var STORE_PIN    = '0315';               // 괴산점 전용 매장 PIN
-var ADMIN_PIN    = '201402';             // 사장님(관리자) PIN — 삭제·엑셀·백업·기기 승인은 이 PIN 이 있어야
+var ADMIN_PIN    = '240909';             // 사장님(관리자) PIN — 삭제·엑셀·백업·기기 승인은 이 PIN 이 있어야 (v9.1: 201402 → 240909)
 /* 시트에 붙여 만든 스크립트(스프레드시트 → 확장 프로그램 → Apps Script)라면 이 값을 비워 두세요.
    따로 만든 스크립트 프로젝트라면 새 시트 주소의 /d/…/edit 사이 값을 넣습니다. */
 var SPREADSHEET_ID = '';
@@ -58,6 +60,12 @@ var BAND_CM_MAX  = 60;           // 항목 하나에 보관하는 최근 댓글 
 var BAND_RV_MAX  = 100;          // 사전예약 예약자 수
 var BAND_TEXT_MAX = 2000;        // 댓글 한 건 길이
 var BAND_BODY_MAX = 12000;       // 글 본문 길이
+/* v9.1: 글·댓글 사진도 전 직원 폰에 — 앱(v8.32)이 휴대폰에서 미리 줄여 보낸 data URL 을 그대로 보관한다.
+   사진은 500자 제한(=글자 칸)에 걸리면 안 되므로 아래 규칙으로 따로 다룬다. */
+var BAND_PH_MAX      = 6;        // 글 한 건에 보관하는 사진 장수
+var BAND_PH_SRC_MAX  = 26000;    // 사진 한 장(src) 최대 길이 — 앱 예산 24,000자 + 여유
+var BAND_CMT_PH_MAX  = 3;        // 댓글 한 건에 보관하는 사진 장수
+var BAND_CMT_PH_CHARS = 6000;    // 댓글 한 건의 사진 합계 길이
 
 /* ===== 컬럼 (순서 고정) ===== */
 var COLS = ['id', '개통일', '고객명', '연락처', '생년월일', '개통유형', '기종', '요금제',
@@ -147,7 +155,7 @@ function doGet(e) {
 /**
  * 저장/삭제/기기관리 : 본문
  *   {"pin":"(매장 PIN)","action":"upsert"|"delete"|"list","record":{…},"id":"…","deviceId":"…"}
- *   {"pin":"(매장 PIN)","action":"devices"|"block"|"unblock","adminPin":"201402","type":"device"|"staff","value":"…"}
+ *   {"pin":"(매장 PIN)","action":"devices"|"block"|"unblock","adminPin":"240909","type":"device"|"staff","value":"…"}
  */
 function doPost(e) {
   var req = {};
@@ -749,7 +757,7 @@ function getBlockSheet_() { return sheetByName_(BLOCK_SHEET, BLOCK_HEAD); }
    ---------------------------------------------------------
    · 기기 탭 '_접속기기' 에 상태(approved / pending / blocked)와 owner 칸을 더했다.
    · 처음 보는 기기는 pending 으로 적히고, 장부 레코드 없이 {ok:false, error:'device_pending'} 만 받는다.
-   · 사장님 PIN(201402)을 함께 보낸 기기는 자동 approved + owner 로 등록된다.
+   · 사장님 PIN(240909)을 함께 보낸 기기는 자동 approved + owner 로 등록된다.
    · 승인제 이전부터 쓰던 기기(상태 칸이 비어 있던 줄)는 모두 approved 로 옮겨져 그대로 쓴다.
    · owner 기기(또는 이름이 방지유)는 추방·반려할 수 없다 — cannot_kick_owner.
    --------------------------------------------------------- */
@@ -1435,10 +1443,32 @@ function bandParse_(row) {
   } catch (err) { return null; }
 }
 
+/** 사진 목록 다듬기 — [{src,name}] 만 남긴다 (http 주소는 작은 것만, data URL 은 예산 안에서)
+    예산(totalChars)을 넘는 사진은 버린다 — 글 전체 항목이 시트 한 칸을 넘지 않게. */
+function bandPhotos_(v, totalChars, maxCount) {
+  var out = [];
+  if (!v || typeof v.length !== 'number') return out;
+  var used = 0;
+  for (var i = 0; i < v.length && out.length < maxCount; i++) {
+    var ph = v[i] || {};
+    var src = String(ph.src || '');
+    var isHttp = /^https?:\/\//.test(src) && src.length < 600;
+    var isData = /^data:image\//.test(src) && src.length <= totalChars;
+    if (!isHttp && !isData) continue;
+    if (isData) {
+      if (used + src.length > totalChars) continue;
+      used += src.length;
+    }
+    out.push({ src: src, name: String(ph.name || '').slice(0, 40) });
+  }
+  return out;
+}
+
 /** 칸 값 다듬기 — 문자열 길이 제한(셀 50,000자 보호) */
 function bandVal_(k, v) {
   if (v === null || v === undefined) return '';
   if (typeof v === 'boolean' || typeof v === 'number') return v;
+  if (k === 'photos') return bandPhotos_(v, BAND_PH_SRC_MAX, BAND_PH_MAX);
   var s = (typeof v === 'string') ? v : JSON.stringify(v);
   if (k === 'body') return s.slice(0, BAND_BODY_MAX);
   if (k === 'title') return s.slice(0, 1000);
@@ -1464,12 +1494,9 @@ function bandCmt_(c, now) {
   var cu = +c.u || 0;
   o.u = (cu && Math.abs(now - cu) < 86400000) ? cu : now;   // 기기 시계가 크게 틀어지면 서버 시각
   if (c.photos && c.photos.length) {
-    o.photos = [];
-    for (var i = 0; i < c.photos.length && i < 6; i++) {
-      var ph = c.photos[i] || {};
-      var src = String(ph.src || '');
-      if (/^https?:\/\//.test(src) && src.length < 600) o.photos.push({ src: src, name: String(ph.name || '').slice(0, 40) });
-    }
+    /* v9.1: 댓글 사진도 앱이 줄여 보낸 data URL 을 보관한다(한 건 BAND_CMT_PH_CHARS 까지) */
+    var cph = bandPhotos_(c.photos, BAND_CMT_PH_CHARS, BAND_CMT_PH_MAX);
+    if (cph.length) o.photos = cph;
   }
   if (c.replies && c.replies.length) {
     o.replies = [];
@@ -1544,6 +1571,7 @@ function bandShrink_(rec) {
     if (!rec.f.hasOwnProperty(k)) continue;
     out.f[k] = rec.f[k];
   }
+  if (Array.isArray(out.f.photos)) out.f.photos = out.f.photos.slice();
   if (String(out.f.body || '').length > 4000) out.f.body = String(out.f.body).slice(0, 4000);
   if (String(out.f.memo || '').length > 600) out.f.memo = String(out.f.memo).slice(0, 600);
   var cm = (rec.cm || []).slice();
@@ -1553,6 +1581,12 @@ function bandShrink_(rec) {
     cm.shift();
   }
   out.cm = [];
+  /* v9.1: 사진까지 넘치면 뒤 사진부터 덜어 낸다 — 사진이 있다고 글 전체가 버려지지 않게 */
+  while (out.f.photos && out.f.photos.length) {
+    if (JSON.stringify(out).length <= BAND_MAX) return out;
+    out.f.photos.pop();
+  }
+  if (out.f.photos && !out.f.photos.length) delete out.f.photos;
   return out;
 }
 
