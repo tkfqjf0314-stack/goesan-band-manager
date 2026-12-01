@@ -7434,7 +7434,7 @@ function custListHTML(){
   var cards = hits.slice(0, limit).map(function(d, i){ return dayCard(d, i === 0); }).filter(Boolean).join('');
   if(ui.q) cards = resvSearchHTML(hits) + cards;   /* v8.17: 기간 밖 예약도 검색에 */
   if(!cards){
-    if(!arch.ready && (ui.year!=='all' || ui.q)){
+    if(ARCH_URL && !arch.ready && (ui.year!=='all' || ui.q)){
       return '<div class="emptycard">과거 명단을 불러오는 중이에요…<br>잠시 뒤 다시 보여드릴게요.</div>';
     }
     if(periodActive()){
@@ -7509,10 +7509,11 @@ function periodHTML(){
         +   ' aria-label="전체 기간(전체 연도·전체 월)으로 보기" aria-pressed="'+(allPeriod?'true':'false')+'"'
         +   ' title="'+(allPeriod? '지금 전체 연도·전체 월로 보고 있어요' : '눌러서 전체 연도·전체 월로')+'">전체 기간</button>';
   /* v8.8(#18425): `2026년 11월 기준 ✕` 파란 알약은 띄우지 않는다 — 전체 보기는 연·월 드롭다운에서 고른다 */
-  if(!arch.ready){
+  /* 괴산점은 과거 명단 파일이 없다 — '불러오는 중' 줄을 띄우지 않는다 */
+  if(ARCH_URL && !arch.ready){
     h += '<div class="archline'+(arch.err?' err':'')+'">'
        + (arch.err? '📚 과거 명단을 불러오지 못했어요 · '+esc(arch.err)
-                  : '📚 과거 명단(10,066건)을 불러오는 중…')
+                  : '📚 과거 명단을 불러오는 중…')
        + '</div>';
   }
   return h+'</div>';
