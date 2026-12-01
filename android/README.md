@@ -8,7 +8,7 @@
 | --- | --- |
 | 앱 이름 | `KT 괴산점 가망고객` |
 | 패키지 | `com.ktgoesan.band` |
-| 버전 | 1.0.0 (versionCode 1) |
+| 버전 | 1.0.8-g1 (versionCode 2) — 2026-12-01 칠금점 1.0.8 기능 이식 |
 | 최소 안드로이드 | 7.0 (API 24) |
 | 로드 주소 | `https://tkfqjf0314-stack.github.io/goesan-band-manager/` |
 | User-Agent 식별자 | `... KTGoesanBandApp/1.0` |

@@ -50,13 +50,17 @@ public class MainActivity extends Activity {
     private static final String APP_URL = "https://tkfqjf0314-stack.github.io/goesan-band-manager/";
     private static final String APP_HOST = "tkfqjf0314-stack.github.io";
     private static final String APP_PATH = "/goesan-band-manager";
-    private static final String UA_SUFFIX = " KTGoesanBandApp/1.0";
+    private static final String UA_SUFFIX = " KTGoesanBandApp/1.0.8";
     private static final String BRIDGE_NAME = "KTBandBridge";
+    /** v8.63 — 관리자 지문(생체인증) 다리. 기본은 꺼짐 — 등록한 기기에서만 동작한다. */
+    private static final String BIO_BRIDGE_NAME = "KTBiometric";
     private static final String SAVE_FOLDER = "KT괴산점가망고객";
     private static final int REQ_FILE_CHOOSER = 2001;
     private static final int REQ_WRITE_STORAGE = 2002;
     private static final int REQ_NOTIFICATIONS = 2003;
     private static final long BACK_PRESS_WINDOW_MS = 2000L;
+    /** 관리자 모드에 들어온 시각(지문 등록은 이 안에서만) */
+    private long adminSessionUntil = 0L;
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -141,6 +145,7 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
 
         webView.addJavascriptInterface(new BandBridge(), BRIDGE_NAME);
+        webView.addJavascriptInterface(new BiometricBridge(), BIO_BRIDGE_NAME);
         webView.setWebViewClient(new AppWebViewClient());
         webView.setWebChromeClient(new AppChromeClient());
         webView.setDownloadListener((url, ua, cd, mime, len) -> {
@@ -392,6 +397,12 @@ public class MainActivity extends Activity {
             return captureAllowed;
         }
 
+        /** v8.64 — 앱이 지금 캡처를 막고 있는지 웹이 확인한다 (풀렸는지 재시도 판단) */
+        @JavascriptInterface
+        public String captureInfo() {
+            return "{\"secure\":" + (!captureAllowed) + ",\"allowed\":" + captureAllowed + "}";
+        }
+
         /** 사전예약 시각 알람 — 앱이 꺼져 있어도 울린다 */
         @JavascriptInterface
         public void scheduleAlarm(String date, String time, String title, String body) {
@@ -591,6 +602,102 @@ public class MainActivity extends Activity {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * v8.63 — 관리자 모드 지문(생체인증) 다리.
+     *
+     * <ul>
+     *   <li>{@code state()} — 이 기기의 지문 상태(JSON)</li>
+     *   <li>{@code prompt(id)} — 지문 확인 창. 결과는 {@code window.__ktBioCb(id, 상태)} 로 돌아온다</li>
+     *   <li>{@code enable(id, name)} — 지문 확인을 한 번 통과하면 <b>이 기기에만</b> 등록</li>
+     *   <li>{@code disable(id)} — 등록 해제(언제든)</li>
+     * </ul>
+     */
+    public class BiometricBridge {
+
+        @JavascriptInterface
+        public String state() {
+            try {
+                return BiometricGate.stateJson(MainActivity.this);
+            } catch (Throwable e) {
+                return "{}";
+            }
+        }
+
+        /** 관리자 PIN 또는 지문으로 관리자 모드에 들어온 직후 웹이 부른다 */
+        @JavascriptInterface
+        public void markAdminUnlocked() {
+            adminSessionUntil = System.currentTimeMillis() + 10 * 60 * 1000L;
+        }
+
+        /** 관리자 모드를 잠그면 새 등록만 막는다 — 이미 켠 등록은 그대로 */
+        @JavascriptInterface
+        public void markAdminLocked() {
+            adminSessionUntil = 0L;
+        }
+
+        /** 지문으로 관리자 모드 열기 — 등록된 기기에서만 창이 뜬다 */
+        @JavascriptInterface
+        public void prompt(final String cbId) {
+            runOnUiThread(() -> {
+                if (!BiometricGate.enabled(MainActivity.this)) {
+                    bioResult(cbId, "off");
+                    return;
+                }
+                BiometricGate.prompt(MainActivity.this,
+                        "관리자 모드 열기",
+                        "등록한 지문으로 관리자 모드를 엽니다",
+                        "비밀번호로 열기",
+                        code -> bioResult(cbId, BiometricGate.codeText(code)));
+            });
+        }
+
+        /** 이 기기에서 지문으로 관리자 열기 켜기 — 지문 확인까지 통과해야 저장된다 */
+        @JavascriptInterface
+        public void enable(final String cbId, final String adminName) {
+            runOnUiThread(() -> {
+                if (System.currentTimeMillis() > adminSessionUntil) {
+                    bioResult(cbId, "locked");
+                    return;
+                }
+                if (!BiometricGate.hardwareReady(MainActivity.this)) {
+                    bioResult(cbId, "unavailable");
+                    return;
+                }
+                BiometricGate.prompt(MainActivity.this,
+                        "지문으로 관리자 열기 켜기",
+                        "이 기기에서 관리자 모드를 지문으로 엽니다 · 지문을 한 번 확인해 주세요",
+                        "취소",
+                        code -> {
+                            if (code == BiometricGate.RESULT_OK) {
+                                BiometricGate.markEnabled(MainActivity.this, adminName);
+                                bioResult(cbId, "ok");
+                            } else {
+                                bioResult(cbId, BiometricGate.codeText(code));
+                            }
+                        });
+            });
+        }
+
+        /** 이 기기의 지문 등록 해제 */
+        @JavascriptInterface
+        public void disable(final String cbId) {
+            runOnUiThread(() -> {
+                BiometricGate.disable(MainActivity.this);
+                bioResult(cbId, "off");
+            });
+        }
+    }
+
+    /** 지문 창 결과를 웹으로 돌려준다 — window.__ktBioCb(id, 상태) */
+    private void bioResult(final String cbId, final String status) {
+        if (cbId == null || !cbId.matches("[A-Za-z0-9_-]{1,40}")) return;
+        final String safeStatus = status == null ? "fail" : status.replaceAll("[^a-z]", "");
+        final String js = "try{if(window.__ktBioCb){window.__ktBioCb('" + cbId + "','" + safeStatus + "');}}catch(e){}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
     }
 
     private void toast(String message) {
