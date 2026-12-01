@@ -3761,6 +3761,9 @@ function archFetch(){
   });
 }
 function archInit(){
+  /* 괴산점은 과거 명단 파일이 없다 — 이 기기에 예전에 받아 둔 사본이 있어도 쓰지 않는다
+     (다른 매장 명단이 이 폰에 남아 있던 경우까지 막는다) */
+  if(!ARCH_URL) return;
   if(arch.ready || arch.loading) return;
   arch.loading = true;
   archIdbGet('archive').then(function(rec){
