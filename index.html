@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <title>KT 텔나라네트웍 괴산점 · 가망고객 밴드</title>
 <meta name="theme-color" content="#FFFFFF">
-<meta name="app-version" content="v8.67-g1">
+<meta name="app-version" content="v8.68-g1">
 <meta name="description" content="KT 텔나라네트웍 괴산점 가망고객 밴드 — 공지·상담놓침·730/550/3년 명단·놓친상담·혜택대기·사전예약을 직원끼리 공유하는 웹앱">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.png" sizes="64x64">
@@ -5028,11 +5028,88 @@ function syncCustFields(c){
   };
 }
 function syncPostFields(p){
-  return {
+  var f = {
     kind: p.kind || '', reserve: !!p.reserve, pinned: !!p.pinned, isNotice: !!p.isNotice,
     done: !!p.done, title: p.title || '', body: String(p.body || '').slice(0, 12000),
     author: p.author || '', at: p.at || '', bandPostId: +p.bandPostId || 0, bandUrl: p.bandUrl || ''
   };
+  /* v8.68: 글(본문) 사진 — 사진 원본은 '_밴드사진'에 따로 올리고(syncScanPhotos),
+     글에는 이름표(ref)만 실어 보낸다. 사진이 없으면 칸 자체를 만들지 않는다(예전 글을 그대로 두기 위해). */
+  var phs = syncPostPhotoStr(syncPostPhotoRefs(p));
+  if(phs) f.photos = phs;
+  return f;
+}
+/* v8.68: 글 사진마다 서버용 이름표(ref)를 붙인다 — 댓글과 같은 방식(글 id + 순번).
+   v8.68 이전에 올린 글의 사진은 이름표가 없어 다른 폰에 가지 못했으므로 여기서 붙인다. */
+function syncPostPhotoRefs(p){
+  if(!p) return [];
+  (p.photos || []).forEach(function(ph, i){
+    if(!ph || ph.ref) return;
+    if(/^https?:\/\//.test(String(ph.src || ''))) return;   /* 밴드 원본 주소는 이름표가 필요 없다 */
+    ph.ref = String(p.id || '') + '-' + i;
+  });
+  return p.photos || [];
+}
+/* v8.68: '_밴드공유' 의 글 칸은 한 칸 500자까지만 보관된다(Code.gs bandVal_) — 사진 이름표를 짧게 줄여 담는다.
+   형식 'g1|ref~이름|ref~이름' · 밴드 원본 주소는 'u~주소'. 480자를 넘는 뒤쪽 사진은 싣지 않는다(그 폰에는 그대로 남는다). */
+var POST_PH_MAX_CHARS = 480;
+function syncPostPhotoStr(list){
+  var parts = [], len = 3;      /* 'g1|' 머리글자까지 480자 안에 — 서버가 500자에서 자르므로 여유를 둔다 */
+  (list || []).forEach(function(ph){
+    if(!ph) return;
+    var part = '';
+    var src = String(ph.src || '');
+    if(/^https?:\/\//.test(src)){
+      if(src.length > 300 || /[|~]/.test(src)) return;
+      part = 'u~' + src;
+    } else {
+      var ref = String(ph.ref || '').slice(0, 80);
+      if(!ref || /[|~]/.test(ref)) return;
+      part = ref + '~' + String(ph.name || '사진').replace(/[|~]/g, ' ').slice(0, 30);
+    }
+    var add = (parts.length ? 1 : 0) + part.length;
+    if(len + add > POST_PH_MAX_CHARS) return;
+    parts.push(part);
+    len += add;
+  });
+  return parts.length ? 'g1|' + parts.join('|') : '';
+}
+/* 서버에서 받은 글 사진 칸 → [{ref,name}] · [{src,name}] — 예전 형식(JSON 배열)도 읽는다 */
+function syncParsePostPhotos(v){
+  if(!v) return [];
+  var out = [];
+  if(Object.prototype.toString.call(v) === '[object Array]'){
+    v.forEach(function(ph){
+      if(!ph) return;
+      var o = {name: String(ph.name || '사진').slice(0, 40) || '사진'};
+      if(ph.ref) o.ref = String(ph.ref).slice(0, 80);
+      else if(/^https?:\/\//.test(String(ph.src || ''))) o.src = String(ph.src);
+      if(o.ref || o.src) out.push(o);
+    });
+    return out;
+  }
+  var s = String(v);
+  if(s.indexOf('g1|') !== 0){
+    /* 혹시 예전에 배열 글자로 저장된 줄이 있으면 읽을 수 있는 만큼만 살린다 */
+    try{ var arr = JSON.parse(s); if(arr) return syncParsePostPhotos(arr); }catch(e){}
+    var re = /"ref"\s*:\s*"([^"]+)"/g, m2;
+    while((m2 = re.exec(s))){ if(m2[1]) out.push({ref: m2[1], name: '사진'}); }
+    return out;
+  }
+  s.slice(3).split('|').forEach(function(part){
+    if(!part) return;
+    var i = part.indexOf('~');
+    var head = (i < 0 ? part : part.slice(0, i));
+    var tail = (i < 0 ? '' : part.slice(i + 1));
+    if(!head) return;
+    if(head === 'u'){ if(/^https?:\/\//.test(tail)) out.push({src: tail, name: '사진'}); return; }
+    out.push({ref: head.slice(0, 80), name: (String(tail).slice(0, 40) || '사진')});
+  });
+  return out;
+}
+/* 사진 목록의 '이름표 구성' 만 뽑은 지문 — 받은 사진을 합친 뒤 화면을 다시 그릴지 판단할 때 쓴다 */
+function syncPhotoSig(list){
+  return (list || []).map(function(ph){ return ph ? String(ph.ref || ph.src || '') : ''; }).join('\u001f');
 }
 /* v8.34: 댓글·답글 사진 — 사진 자체는 '_밴드사진'에 따로 올리고(syncScanPhotos),
    댓글에는 이름표(ref)만 넣어 함께 보낸다. 예전처럼 http 주소(밴드 원본)는 그대로. */
@@ -5287,7 +5364,17 @@ function syncScanPhotos(){
     });
   }
   (state.customers || []).forEach(function(c){ pick(c, c.id); });
-  (state.posts || []).forEach(function(p){ pick(p, p.id); });
+  (state.posts || []).forEach(function(p){
+    /* v8.68: 글(본문)에 올린 사진도 댓글과 같은 방식으로 '_밴드사진'에 올린다 —
+       예전에는 댓글·답글 사진만 올라가서 글 사진은 그 폰에만 남았다. */
+    (syncPostPhotoRefs(p) || []).forEach(function(ph){
+      if(!ph || ph.up) return;
+      if(!/^data:image\//.test(String(ph.src || ''))) return;
+      out.push({t: 'ph', id: String(ph.ref).slice(0, 80), p: String(p.id || ''), c: '', r: '',
+                n: String(ph.name || '사진').slice(0, 40), d: ph.src});
+    });
+    pick(p, p.id);
+  });
   return out;
 }
 /* 올라간 사진에 '올림' 표시 — 앱을 다시 열어도 되풀이해 올리지 않는다 */
@@ -5303,6 +5390,7 @@ function syncMarkPhotosSent(items){
     });
   }
   function scan(item){
+    mark(item.photos);              /* v8.68: 글(본문) 사진 */
     (item.comments || []).forEach(function(c){
       if(!c) return;
       mark(c.photos);
@@ -5324,6 +5412,10 @@ function syncMarkSent(items, at){
     (it.cm || []).forEach(function(c){ if(c && c.id) rec.cm[c.id] = {fp: c.fp, u: at || syncNow()}; });
     if(it.rv) rec.rv = syncRvKey(it.rv);
     rec.u = at || syncNow();
+    if(it.t === 'p' && it.f && it.f.photos !== undefined){
+      /* v8.68: 글 사진 이름표를 서버에 한 번 올렸다 — 예전 글 사진 마이그레이션은 끝났다고 표시 */
+      try{ localStorage.setItem(POSTPH_MIG_KEY, '1'); }catch(e){}
+    }
     /* v8.18: 서버에 올라간 글 삭제 표시는 '올림'을 남겨 다시 올리지 않는다 */
     if(it.t === 'p' && it.f && it.f.deleted === true && state && state.delPost && state.delPost[it.id]){
       state.delPost[it.id].sent = 1;
@@ -5636,6 +5728,18 @@ function syncApplyPost(it){
   var n = created ? 1 : 0, u = +it.u || 0, f = it.f || {}, k;
   for(k in f){
     if(!f.hasOwnProperty(k)) continue;
+    /* v8.68: 글(본문) 사진 — 서버에는 이름표(ref)만 있다. 이 폰에 있는 사진(src)은 지우지 않고 합치고,
+       이름표만 있고 원본이 없는 사진은 phWant 가 '_밴드사진'에서 받아온다(photoGrid). */
+    if(k === 'photos'){
+      var rp = syncParsePostPhotos(f[k]);
+      if(rp.length){
+        var sig0 = syncPhotoSig(p.photos);
+        p.photos = syncMergePhotoList(p.photos, rp);
+        if(syncPhotoSig(p.photos) !== sig0) n++;
+      }
+      rec.f.photos = {v: f[k], u: u};
+      continue;
+    }
     var prev = rec.f[k];
     if(prev && prev.u && u && u < prev.u) continue;
     if(p[k] !== f[k]){ p[k] = f[k]; n++; }
@@ -5658,11 +5762,20 @@ function syncItemKind(it){
   if(t === 'ph' || t === 'photo') return 'ph';
   return '';
 }
-/* v8.34: 댓글·답글 사진 한 장 도착 — 부모 글·댓글을 찾아 그 자리에 넣는다 */
+/* v8.34: 댓글·답글·글 사진 한 장 도착 — 부모 글·댓글을 찾아 그 자리에 넣는다 */
 function syncPhotoSlot(it){
-  if(!it || !it.p || !it.c) return null;
+  if(!it || !it.p) return null;
   var parent = findCust(it.p) || findPost(it.p);
   if(!parent) return null;
+  var ref = String(it.id);
+  if(!it.c){
+    /* v8.68: 글(본문) 사진 — 글의 photos 안에서 이름표로 찾는다 */
+    var ps = parent.photos || (parent.photos = []);
+    for(var q = 0; q < ps.length; q++){
+      if(ps[q] && String(ps[q].ref || '') === ref) return ps[q];
+    }
+    return null;
+  }
   var c = null, list = parent.comments || [];
   for(var i = 0; i < list.length; i++){ if(list[i] && list[i].id === String(it.c)){ c = list[i]; break; } }
   if(!c) return null;
@@ -5674,7 +5787,6 @@ function syncPhotoSlot(it){
     holder = rr;
   }
   holder.photos = holder.photos || [];
-  var ref = String(it.id);
   for(var k = 0; k < holder.photos.length; k++){
     if(holder.photos[k] && String(holder.photos[k].ref || '') === ref) return holder.photos[k];
   }
@@ -5688,6 +5800,7 @@ function syncApplyPhoto(it){
   if(slot.src === it.d) return 0;
   slot.src = it.d;
   slot.phAt = Date.now();
+  slot.up = 1;          /* v8.68: 서버에서 받은 사진 — 이 폰에서 또 올리지 않는다(캐시 정리 대상에도 든다) */
   if(it.n) slot.name = String(it.n).slice(0, 40);
   return 1;
 }
@@ -5752,6 +5865,8 @@ function phTrimCache(limit){
   var cap = (typeof limit === 'number' && limit >= 0) ? limit : PH_CACHE_CHARS;
   var list = [];
   function scan(item){
+    /* v8.68: 글(본문) 사진도 캐시에 챙긴다 */
+    (item.photos || []).forEach(function(ph){ if(ph && ph.ref && ph.up && /^data:/.test(String(ph.src || ''))) list.push(ph); });
     (item.comments || []).forEach(function(c){
       if(!c) return;
       (c.photos || []).forEach(function(ph){ if(ph && ph.ref && ph.up && /^data:/.test(String(ph.src || ''))) list.push(ph); });
@@ -5783,6 +5898,7 @@ function phPatchDOM(){
     (list || []).forEach(function(ph){ if(ph && ph.ref && ph.src) idx[String(ph.ref)] = ph; });
   }
   function scan(item){
+    put(item.photos);               /* v8.68: 글(본문) 사진 */
     (item.comments || []).forEach(function(c){
       if(!c) return;
       put(c.photos);
@@ -5984,6 +6100,15 @@ function syncPrime(){
     (p.comments || []).forEach(function(cm){ if(cm && cm.id) r.cm[cm.id] = {fp: syncCmtFp(cm), u: 0}; });
     r.rv = syncRvKey(p.reservations);
   });
+  /* v8.68: 예전 버전에서 올려 둔 글 사진은 '이미 아는 값'으로 채워져 다시 안 올라간다.
+     한 번만 글 사진 이름표를 강제로 올려, 예전 글의 사진도 다른 폰에 보이게 한다. */
+  try{
+    if(localStorage.getItem(POSTPH_MIG_KEY) !== '1'){
+      (state.posts || []).forEach(function(p){
+        if((p.photos || []).length) delete syncRec('p:' + p.id).f.photos;
+      });
+    }
+  }catch(e){}
   sync.primed = true;
 }
 /* 메뉴·상단 '● 실시간' 칩을 누를 때 — 지금 바로 밀어 넣고 바로 받아온다 (v8.25: 칩을 탭해도 같은 동작) */
@@ -8911,8 +9036,9 @@ function submitPost(){
   var p = {
     id: uid('p'), kind: isRes? 'reserve' : (ui.composer.kind||'store'), pinned: !!ui.composer.pin,
     isNotice: true, title: title, body: body, author: session.staff, at: nowAt(), done:false,
-    photos: photos.slice(), comments: []
+    photos: [], comments: []
   };
+  p.photos = photoRefs(p.id, photos);   /* v8.68: 사진마다 이름표 — 다른 폰에도 사진이 가도록 */
   p.isNotice = true;
   if(isRes){
     p.reserve = true;
